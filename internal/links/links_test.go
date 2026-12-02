@@ -11,16 +11,24 @@ import (
 func TestParse(t *testing.T) {
 	got, err := Parse([]byte(`{
 		"title": " Home server ",
-		"sections": [
-			{"name": "Media", "links": [
-				{"name": "Plex", "description": " Movies and TV ", "port": 32400, "path": "/web"},
-				{"name": "Radarr", "port": 7878}
+		"hosts": [
+			{"name": " NAS ", "sections": [
+				{"name": "Media", "links": [
+					{"name": "Plex", "description": " Movies and TV ", "port": 32400, "path": "/web"},
+					{"name": "Radarr", "port": 7878}
+				]},
+				{"name": "Elsewhere", "links": [
+					{"name": "Router", "url": "https://router.lan/", "icon": "/favicon.png"},
+					{"name": "Docs", "url": "http://docs.lan", "icon": "https://cdn.lan/docs.svg"}
+				]},
+				{"name": "Empty"}
 			]},
-			{"name": "Elsewhere", "links": [
-				{"name": "Router", "url": "https://router.lan/", "icon": "/favicon.png"},
-				{"name": "Docs", "url": "http://docs.lan", "icon": "https://cdn.lan/docs.svg"}
+			{"name": "Pi", "address": " pi.lan ", "sections": [
+				{"links": [{"name": "Pi-hole", "port": 80, "path": "/admin/"}]},
+				{"links": [{"name": "Other", "port": 8080}]}
 			]},
-			{"name": "Empty"}
+			{"name": "IPv4", "address": "192.168.1.2"},
+			{"name": "IPv6", "address": "[fd00::2]"}
 		]
 	}`))
 	if err != nil {
@@ -28,16 +36,24 @@ func TestParse(t *testing.T) {
 	}
 	want := Page{
 		Title: "Home server",
-		Sections: []Section{
-			{Name: "Media", Links: []Link{
-				{Name: "Plex", Description: "Movies and TV", Port: 32400, Path: "/web"},
-				{Name: "Radarr", Port: 7878},
+		Hosts: []Host{
+			{Name: "NAS", Sections: []Section{
+				{Name: "Media", Links: []Link{
+					{Name: "Plex", Description: "Movies and TV", Port: 32400, Path: "/web"},
+					{Name: "Radarr", Port: 7878},
+				}},
+				{Name: "Elsewhere", Links: []Link{
+					{Name: "Router", URL: "https://router.lan/", Icon: "/favicon.png"},
+					{Name: "Docs", URL: "http://docs.lan", Icon: "https://cdn.lan/docs.svg"},
+				}},
+				{Name: "Empty", Links: []Link{}},
 			}},
-			{Name: "Elsewhere", Links: []Link{
-				{Name: "Router", URL: "https://router.lan/", Icon: "/favicon.png"},
-				{Name: "Docs", URL: "http://docs.lan", Icon: "https://cdn.lan/docs.svg"},
+			{Name: "Pi", Address: "pi.lan", Sections: []Section{
+				{Links: []Link{{Name: "Pi-hole", Port: 80, Path: "/admin/"}}},
+				{Links: []Link{{Name: "Other", Port: 8080}}},
 			}},
-			{Name: "Empty", Links: []Link{}},
+			{Name: "IPv4", Address: "192.168.1.2", Sections: []Section{}},
+			{Name: "IPv6", Address: "[fd00::2]", Sections: []Section{}},
 		},
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -45,14 +61,34 @@ func TestParse(t *testing.T) {
 	}
 }
 
-func TestParseNoSections(t *testing.T) {
-	got, err := Parse([]byte(`{}`))
+// A file of sections alone, as before hosts, is a single host without a
+// name.
+func TestParseSections(t *testing.T) {
+	got, err := Parse([]byte(`{"sections": [{"name": "Media", "links": [{"name": "Plex", "port": 32400}]}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The page gets a list, not null.
-	if got.Sections == nil || len(got.Sections) != 0 {
-		t.Errorf("Sections = %#v, want empty", got.Sections)
+	want := Page{Hosts: []Host{{Sections: []Section{{Name: "Media", Links: []Link{{Name: "Plex", Port: 32400}}}}}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got  %+v\nwant %+v", got, want)
+	}
+}
+
+func TestParseEmpty(t *testing.T) {
+	for _, data := range []string{`{}`, `{"hosts": []}`, `{"sections": []}`} {
+		got, err := Parse([]byte(data))
+		if err != nil {
+			t.Fatalf("%s: %v", data, err)
+		}
+		// The page gets lists, not null.
+		if got.Hosts == nil {
+			t.Errorf("%s: Hosts is nil", data)
+		}
+		for _, h := range got.Hosts {
+			if h.Sections == nil {
+				t.Errorf("%s: Sections is nil", data)
+			}
+		}
 	}
 }
 
@@ -70,11 +106,37 @@ func TestParseProblems(t *testing.T) {
 				{"name": "media"}
 			]}`,
 			want: []string{
-				"section 1: no name",
 				"section 1, link 1: no name",
 				`section "Media", link "plex": twice`,
 				`section "media": twice`,
 			},
+		},
+		{
+			name: "hosts",
+			json: `{"hosts": [
+				{"sections": [{"links": [{"name": "A", "port": 0}]}]},
+				{"name": "NAS", "address": "nas.lan:80"},
+				{"name": "nas", "address": "http://nas.lan"},
+				{"name": "Path", "address": "nas.lan/x"},
+				{"name": "Spaces", "address": "a b"},
+				{"name": "Pi", "sections": [{"name": "S"}, {"name": "s"}]},
+				{"name": "Other", "sections": [{"name": "S"}]}
+			]}`,
+			want: []string{
+				"host 1: no name",
+				`host 1, section 1, link "A": needs a port or a url`,
+				`host "NAS": address "nas.lan:80" is not a name or an IP address alone`,
+				`host "nas": twice`,
+				`host "nas": address "http://nas.lan" is not`,
+				`host "Path": address "nas.lan/x" is not`,
+				`host "Spaces": address "a b" is not`,
+				`host "Pi", section "s": twice`,
+			},
+		},
+		{
+			name: "hosts and sections",
+			json: `{"hosts": [], "sections": []}`,
+			want: []string{"has both hosts and sections"},
 		},
 		{
 			name: "where links lead",
@@ -155,7 +217,7 @@ func TestLoad(t *testing.T) {
 		t.Errorf("missing file: got %v, want a not-exist error", err)
 	}
 
-	if err := os.WriteFile(path, []byte(`{"sections": [{"name": ""}]}`), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(`{"sections": [{"links": [{"name": ""}]}]}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Load(path); err == nil || !strings.HasPrefix(err.Error(), path+": invalid links") {

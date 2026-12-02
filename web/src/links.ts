@@ -1,4 +1,4 @@
-import type { Link, Section } from './api.ts'
+import type { Host, Link } from './api.ts'
 
 /** A link as the page shows it. */
 export interface Shown extends Link {
@@ -10,46 +10,68 @@ export interface Shown extends Link {
 }
 
 export interface ShownSection {
-  name: string
+  name?: string
   links: Shown[]
+}
+
+export interface ShownHost {
+  name?: string
+  /** Where its links by port lead: its address, or the page's own host. */
+  address: string
+  sections: ShownSection[]
 }
 
 const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true })
 
-/** The sections and links as shown on a page opened at location, which
- *  links by port lead to: those whose name, description or address has every
- *  word of the query, alphabetically, in the sections that have any. */
-export function show(sections: Section[], query: string, location: Pick<Location, 'hostname'>): ShownSection[] {
+/** The hosts, sections and links as shown on a page opened at location: the
+ *  links whose name, description or address has every word of the query,
+ *  alphabetically, in the sections and hosts that have any. */
+export function show(hosts: Host[], query: string, location: Pick<Location, 'hostname'>): ShownHost[] {
   const words = fold(query).split(/\s+/).filter(Boolean)
-  const shown: ShownSection[] = []
-  for (const section of sections) {
-    const links = section.links
-      .map((link) => toShown(link, location))
-      .filter((link) => {
-        const text = fold(`${link.name} ${link.description ?? ''} ${link.address}`)
-        return words.every((word) => text.includes(word))
-      })
-      .sort((a, b) => collator.compare(a.name, b.name))
-    if (links.length > 0) {
-      shown.push({ name: section.name, links })
+  const shown: ShownHost[] = []
+  for (const host of hosts) {
+    const address = host.address ?? location.hostname
+    const sections: ShownSection[] = []
+    for (const section of host.sections) {
+      const links = section.links
+        .map((link) => toShown(link, address))
+        .filter((link) => {
+          const text = fold(`${link.name} ${link.description ?? ''} ${link.address}`)
+          return words.every((word) => text.includes(word))
+        })
+        .sort((a, b) => collator.compare(a.name, b.name))
+      if (links.length > 0) {
+        sections.push({ name: section.name, links })
+      }
+    }
+    if (sections.length > 0) {
+      shown.push({ name: host.name, address, sections })
     }
   }
   return shown
 }
 
-function toShown(link: Link, location: Pick<Location, 'hostname'>): Shown {
+function toShown(link: Link, hostname: string): Shown {
   let href: string
   let address: string
   if (link.port !== undefined) {
     // The services speak plain HTTP on their own ports, whatever this page
-    // was opened with.
-    href = `http://${location.hostname}:${link.port}${link.path ?? ''}`
+    // was opened with. URL drops the port when it is HTTP's own, 80.
+    href = toHref(`http://${hostname}:${link.port}${link.path ?? ''}`)
     address = `:${link.port}`
   } else {
     href = link.url ?? ''
     address = hostOf(href)
   }
   return { ...link, href, address, icons: icons(link, href) }
+}
+
+function toHref(url: string): string {
+  try {
+    return new URL(url).href
+  } catch {
+    return url
+  }
 }
 
 function icons(link: Link, href: string): string[] {

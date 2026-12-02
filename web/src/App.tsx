@@ -1,7 +1,7 @@
 import { DoorOpen, Search, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { fetchLinks, type Page } from './api.ts'
-import { show, type Shown } from './links.ts'
+import { show, type Shown, type ShownHost, type ShownSection } from './links.ts'
 
 type State = { status: 'loading' } | { status: 'ready'; page: Page } | { status: 'failed'; error: string }
 
@@ -28,12 +28,12 @@ export default function App() {
     document.title = title
   }, [title])
 
-  const sections = useMemo(
-    () => (state.status === 'ready' ? show(state.page.sections, query, window.location) : []),
+  const hosts = useMemo(
+    () => (state.status === 'ready' ? show(state.page.hosts, query, window.location) : []),
     [state, query],
   )
   // What Enter opens.
-  const first = query.trim() ? sections[0]?.links[0] : undefined
+  const first = query.trim() ? hosts[0]?.sections[0]?.links[0] : undefined
 
   useEffect(() => {
     // On a phone, focusing it would cover half the page with the keyboard.
@@ -117,24 +117,51 @@ export default function App() {
             <pre>{state.error}</pre>
           </div>
         )}
-        {state.status === 'ready' && sections.length === 0 && (
+        {state.status === 'ready' && hosts.length === 0 && (
           <p className="empty">
             {query.trim() ? <>Nothing matches “{query.trim()}”.</> : 'No links yet: add them to the links file.'}
           </p>
         )}
-        {sections.map((section) => (
-          <section key={section.name} className="section" aria-label={section.name}>
-            <h2>{section.name}</h2>
-            <ul className="links">
-              {section.links.map((link) => (
-                <li key={link.name}>
-                  <LinkCard link={link} first={link === first} />
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
+        {hosts.map((host, i) =>
+          host.name ? (
+            <HostPanel key={host.name} host={host} first={first} />
+          ) : (
+            // A file of sections alone: no panel around them.
+            <Sections key={i} sections={host.sections} first={first} />
+          ),
+        )}
       </main>
+    </div>
+  )
+}
+
+function HostPanel({ host, first }: { host: ShownHost; first?: Shown }) {
+  return (
+    <section className="host" aria-label={host.name}>
+      <header className="host-header">
+        <h2>{host.name}</h2>
+        <span className="host-address">{host.address}</span>
+      </header>
+      <Sections sections={host.sections} first={first} />
+    </section>
+  )
+}
+
+function Sections({ sections, first }: { sections: ShownSection[]; first?: Shown }) {
+  return (
+    <div className="sections">
+      {sections.map((section, i) => (
+        <section key={section.name ?? i} className="section" aria-label={section.name}>
+          {section.name && <h3>{section.name}</h3>}
+          <ul className="links">
+            {section.links.map((link) => (
+              <li key={link.name}>
+                <LinkCard link={link} first={link === first} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
     </div>
   )
 }

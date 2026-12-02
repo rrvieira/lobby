@@ -1,18 +1,30 @@
 {
-  "title": "Home server",
-  "sections": [
+  "title": "Home",
+  "hosts": [
     {
-      "name": "Media",
-      "links": [
-        { "name": "Plex", "description": "Movies and TV", "port": 32400, "path": "/web" },
-        { "name": "Radarr", "description": "Movies", "port": 7878 },
-        { "name": "Sonarr", "description": "TV shows", "port": 8989 }
+      "name": "Home server",
+      "sections": [
+        {
+          "name": "Media",
+          "links": [
+            { "name": "Plex", "description": "Movies and TV", "port": 32400, "path": "/web" },
+            { "name": "Radarr", "description": "Movies", "port": 7878 },
+            { "name": "Sonarr", "description": "TV shows", "port": 8989 }
+          ]
+        },
+        {
+          "name": "Network",
+          "links": [
+            { "name": "Router", "description": "Its admin page", "url": "http://192.168.1.1" }
+          ]
+        }
       ]
     },
     {
-      "name": "Network",
-      "links": [
-        { "name": "Router", "description": "Its admin page", "url": "http://192.168.1.1" }
+      "name": "Raspberry Pi",
+      "address": "192.168.1.3",
+      "sections": [
+        { "links": [{ "name": "Pi-hole", "description": "DNS and ad blocking", "port": 80, "path": "/admin/" }] }
       ]
     }
   ]

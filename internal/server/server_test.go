@@ -38,7 +38,10 @@ func get(t *testing.T, h http.Handler, method, path string) *httptest.ResponseRe
 }
 
 func TestLinks(t *testing.T) {
-	page := links.Page{Title: "Home", Sections: []links.Section{{Name: "Media", Links: []links.Link{{Name: "Plex", Port: 32400, Path: "/web"}}}}}
+	page := links.Page{Title: "Home", Hosts: []links.Host{
+		{Name: "NAS", Sections: []links.Section{{Name: "Media", Links: []links.Link{{Name: "Plex", Port: 32400, Path: "/web"}}}}},
+		{Name: "Pi", Address: "pi.lan", Sections: []links.Section{{Links: []links.Link{{Name: "Pi-hole", Port: 80, Path: "/admin/"}}}}},
+	}}
 	calls := 0
 	h := newServer(t, func() (links.Page, error) {
 		calls++
@@ -52,7 +55,9 @@ func TestLinks(t *testing.T) {
 	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
 		t.Errorf("Cache-Control = %q, want no-store", got)
 	}
-	want := `{"title":"Home","sections":[{"name":"Media","links":[{"name":"Plex","port":32400,"path":"/web"}]}]}`
+	want := `{"title":"Home","hosts":[` +
+		`{"name":"NAS","sections":[{"name":"Media","links":[{"name":"Plex","port":32400,"path":"/web"}]}]},` +
+		`{"name":"Pi","address":"pi.lan","sections":[{"links":[{"name":"Pi-hole","port":80,"path":"/admin/"}]}]}]}`
 	if got := strings.TrimSpace(rec.Body.String()); got != want {
 		t.Errorf("body\n got %s\nwant %s", got, want)
 	}

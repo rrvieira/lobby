@@ -2,6 +2,7 @@
   --bg: #f6f7f6;
   --surface: #ffffff;
   --surface-hover: #eef2f1;
+  --panel: #edf0ef;
   --text: #1a1d1c;
   --muted: #646b69;
   --border: #e1e6e4;
@@ -23,6 +24,7 @@
     --bg: #101211;
     --surface: #181b1a;
     --surface-hover: #212625;
+    --panel: #151817;
     --text: #e9eceb;
     --muted: #949c99;
     --border: #2a302e;
@@ -183,11 +185,45 @@ kbd {
 main {
   display: flex;
   flex-direction: column;
-  gap: 28px;
+  gap: 20px;
   padding: 8px 24px 48px;
 }
 
-.section h2 {
+/* Hosts: a panel around what runs on each machine */
+
+.host {
+  padding: 16px 18px 20px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+}
+
+.host-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin: 0 2px 14px;
+}
+
+.host-header h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.host-address {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.sections {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.section h3 {
   margin: 0 0 10px 2px;
   font-size: 12.5px;
   font-weight: 650;
@@ -330,5 +366,9 @@ main {
 
   main {
     padding: 4px 16px 40px;
+  }
+
+  .host {
+    padding: 12px 12px 14px;
   }
 }

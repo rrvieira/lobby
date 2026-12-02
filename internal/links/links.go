@@ -1,5 +1,5 @@
-// Package links reads the links file: the sections of the page, in the
-// order they are shown, and the links in each.
+// Package links reads the links file: the hosts the services run on, the
+// sections of links in each, in the order they are shown, and the links.
 package links
 
 import (
@@ -13,21 +13,31 @@ import (
 	"strings"
 )
 
-// Page is what the links file holds.
+// Page is the links file, as the page shows it.
 type Page struct {
 	// Title names the page, e.g. after the server.
-	Title    string    `json:"title,omitempty"`
+	Title string `json:"title,omitempty"`
+	Hosts []Host `json:"hosts"`
+}
+
+// Host is a machine the services of its sections run on.
+type Host struct {
+	// Name heads the host's panel. A file of sections alone gives a single
+	// host without one, which the page shows without a panel.
+	Name string `json:"name,omitempty"`
+	// Address is how its links by port reach it: a name or an IP address,
+	// without a port. None means the host the page is opened from.
+	Address  string    `json:"address,omitempty"`
 	Sections []Section `json:"sections"`
 }
 
-// Section is a group of links, under a heading.
+// Section is a group of links, under a heading when it has a name.
 type Section struct {
-	Name  string `json:"name"`
+	Name  string `json:"name,omitempty"`
 	Links []Link `json:"links"`
 }
 
-// Link leads to a service on the host the page is opened from, at Port and
-// Path, so that it follows however the host is reached, or elsewhere, at
+// Link leads to a service on its host, at Port and Path, or elsewhere, at
 // URL.
 type Link struct {
 	Name        string `json:"name"`
@@ -38,6 +48,14 @@ type Link struct {
 	// Icon is the path of the link's icon on its host, or its full URL, for
 	// a service whose icon isn't /favicon.ico or /favicon.svg.
 	Icon string `json:"icon,omitempty"`
+}
+
+// file is the links file as written: hosts, or the sections of a single
+// host, the format before hosts.
+type file struct {
+	Title    string    `json:"title"`
+	Hosts    []Host    `json:"hosts"`
+	Sections []Section `json:"sections"`
 }
 
 // Load reads and checks the links file at path.
@@ -56,11 +74,11 @@ func Load(path string) (Page, error) {
 // Parse reads and checks a links file. It reports every problem at once,
 // with blanks around the values trimmed.
 func Parse(data []byte) (Page, error) {
-	var p Page
+	var f file
 	d := json.NewDecoder(bytes.NewReader(data))
 	// A misspelled field would otherwise be silently left out.
 	d.DisallowUnknownFields()
-	if err := d.Decode(&p); err != nil {
+	if err := d.Decode(&f); err != nil {
 		return Page{}, decodeError(data, err)
 	}
 	end := d.InputOffset()
@@ -74,50 +92,97 @@ func Parse(data []byte) (Page, error) {
 	add := func(where, format string, args ...any) {
 		problems = append(problems, where+": "+fmt.Sprintf(format, args...))
 	}
-	p.Title = strings.TrimSpace(p.Title)
-	sections := map[string]bool{}
-	for i := range p.Sections {
-		s := &p.Sections[i]
-		s.Name = strings.TrimSpace(s.Name)
-		where := fmt.Sprintf("section %d", i+1)
-		if s.Name == "" {
-			add(where, "no name")
-		} else {
-			where = fmt.Sprintf("section %q", s.Name)
-			if sections[strings.ToLower(s.Name)] {
-				add(where, "twice")
-			}
-			sections[strings.ToLower(s.Name)] = true
-		}
-		if s.Links == nil {
-			s.Links = []Link{}
-		}
-		names := map[string]bool{}
-		for j := range s.Links {
-			l := &s.Links[j]
-			trim(l)
-			at := fmt.Sprintf("%s, link %d", where, j+1)
-			if l.Name == "" {
-				add(at, "no name")
+	p := Page{Title: strings.TrimSpace(f.Title), Hosts: f.Hosts}
+	switch {
+	case f.Hosts != nil && f.Sections != nil:
+		add("the file", "has both hosts and sections: put the sections in a host")
+	case f.Hosts == nil:
+		p.Hosts = []Host{{Sections: f.Sections}}
+	}
+
+	hosts := map[string]bool{}
+	for i := range p.Hosts {
+		h := &p.Hosts[i]
+		h.Name = strings.TrimSpace(h.Name)
+		h.Address = strings.TrimSpace(h.Address)
+		where := ""
+		if f.Hosts != nil {
+			where = fmt.Sprintf("host %d", i+1)
+			if h.Name == "" {
+				add(where, "no name")
 			} else {
-				at = fmt.Sprintf("%s, link %q", where, l.Name)
-				if names[strings.ToLower(l.Name)] {
-					add(at, "twice")
+				where = fmt.Sprintf("host %q", h.Name)
+				if hosts[strings.ToLower(h.Name)] {
+					add(where, "twice")
 				}
-				names[strings.ToLower(l.Name)] = true
+				hosts[strings.ToLower(h.Name)] = true
 			}
-			for _, problem := range check(*l) {
-				add(at, "%s", problem)
+			if h.Address != "" && !isHost(h.Address) {
+				add(where, "address %q is not a name or an IP address alone, without a scheme, port or path", h.Address)
 			}
 		}
+		if h.Sections == nil {
+			h.Sections = []Section{}
+		}
+		checkSections(h.Sections, where, add)
 	}
 	if len(problems) > 0 {
 		return Page{}, fmt.Errorf("invalid links:\n- %s", strings.Join(problems, "\n- "))
 	}
-	if p.Sections == nil {
-		p.Sections = []Section{}
-	}
 	return p, nil
+}
+
+// checkSections trims the sections of a host, named by where, and adds
+// their problems.
+func checkSections(sections []Section, where string, add func(where, format string, args ...any)) {
+	in := func(what string) string {
+		if where == "" {
+			return what
+		}
+		return where + ", " + what
+	}
+	names := map[string]bool{}
+	for i := range sections {
+		s := &sections[i]
+		s.Name = strings.TrimSpace(s.Name)
+		at := in(fmt.Sprintf("section %d", i+1))
+		if s.Name != "" {
+			at = in(fmt.Sprintf("section %q", s.Name))
+			if names[strings.ToLower(s.Name)] {
+				add(at, "twice")
+			}
+			names[strings.ToLower(s.Name)] = true
+		}
+		if s.Links == nil {
+			s.Links = []Link{}
+		}
+		links := map[string]bool{}
+		for j := range s.Links {
+			l := &s.Links[j]
+			trim(l)
+			lat := fmt.Sprintf("%s, link %d", at, j+1)
+			if l.Name == "" {
+				add(lat, "no name")
+			} else {
+				lat = fmt.Sprintf("%s, link %q", at, l.Name)
+				if links[strings.ToLower(l.Name)] {
+					add(lat, "twice")
+				}
+				links[strings.ToLower(l.Name)] = true
+			}
+			for _, problem := range check(*l) {
+				add(lat, "%s", problem)
+			}
+		}
+	}
+}
+
+// isHost tells whether s is a host name or an IP address alone, which the
+// page puts in http://<s>:<port>.
+func isHost(s string) bool {
+	u, err := url.Parse("http://" + s)
+	return err == nil && u.Host == s && u.Port() == "" && u.Hostname() != "" &&
+		u.Path == "" && u.User == nil && !strings.HasSuffix(s, ":")
 }
 
 func trim(l *Link) {
