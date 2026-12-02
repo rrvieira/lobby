@@ -1,0 +1,6 @@
+/lobby
+/links.json
+.DS_Store
+.idea/
+docker-compose.yml
+.env

@@ -1,0 +1,16 @@
+version: "2"
+
+linters:
+  settings:
+    errcheck:
+      exclude-functions:
+        # Deferred cleanups whose errors carry nothing actionable.
+        - (io.Closer).Close
+        - (net.Listener).Close
+  exclusions:
+    rules:
+      # Test handlers write canned responses; a failed write fails the test
+      # anyway.
+      - path: _test\.go
+        linters:
+          - errcheck

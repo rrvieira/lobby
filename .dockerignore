@@ -1,0 +1,9 @@
+.git
+.golangci.yml
+.DS_Store
+.env
+/lobby
+/links.json
+docker-compose.yml
+**/node_modules
+web/dist
